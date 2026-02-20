@@ -190,6 +190,129 @@ python src/serialize.py --output data/output/results.parquet
 
 ---
 
+df["text"] = df["job_title"] + " " + df["description"]
+```
+
+Then this combined text becomes the input to TF-IDF.
+
+---
+
+## Phase 3 — How TF-IDF builds the vocabulary
+
+After seeing all training data, TF-IDF builds a **master vocabulary** of every meaningful word/phrase across all postings:
+```
+Vocabulary (50,000+ terms):
+─────────────────────────────────────────
+Index 0    → "python"
+Index 1    → "etl pipeline"
+Index 2    → "react"
+Index 3    → "google ads"
+Index 4    → "tensorflow"
+Index 5    → "sql"
+Index 6    → "seo campaigns"
+...
+Index 49999 → "stakeholder management"
+─────────────────────────────────────────
+```
+
+Each job posting becomes a **vector** — a row of 50,000 numbers showing how important each vocabulary term is in that posting.
+```
+"Sr. Data Engineer - Build ETL pipelines, Python, Spark"
+
+Vector:
+[python:0.54, etl pipeline:0.81, react:0.0, google ads:0.0, 
+ tensorflow:0.0, sql:0.63, seo:0.0, .... ]
+```
+
+---
+
+## Phase 4 — LinearSVC learns the boundaries
+
+Now LinearSVC sees thousands of these vectors with their labels and learns weights:
+```
+For "Data Engineering" boundary, it learns:
+
+STRONG POSITIVE words (push toward Data Engineering):
+  "etl"           → +2.4
+  "pipeline"      → +2.1
+  "spark"         → +1.9
+  "data warehouse"→ +1.8
+  "sql"           → +1.6
+  "airflow"       → +1.7
+
+STRONG NEGATIVE words (push away from Data Engineering):
+  "google ads"    → -2.8
+  "react"         → -2.1
+  "javascript"    → -1.9
+  "campaign"      → -2.5
+  "photoshop"     → -1.4
+```
+
+It learns **separate boundaries** for every job family simultaneously.
+
+---
+
+## Phase 5 — Predicting a new unseen job posting
+
+Now a brand new raw job posting comes in:
+```
+Input:
+  title:       "Data Pipeline Engineer"
+  description: "Design and maintain ETL workflows using 
+                Apache Airflow, Python, and Spark. Work 
+                with large datasets in AWS S3."
+```
+
+**Step 1** — Concatenate and clean:
+```
+text = "data pipeline engineer design maintain etl workflows 
+        apache airflow python spark large datasets aws s3"
+```
+
+**Step 2** — Convert to TF-IDF vector using the SAME vocabulary from training:
+```
+python       → 0.54
+etl          → 0.81
+airflow      → 0.76
+spark        → 0.69
+react        → 0.0   (not present)
+google ads   → 0.0   (not present)
+...
+```
+
+**Step 3** — Multiply by learned weights and sum for EACH job family:
+```
+Score for "Data Engineering":
+  (0.54 × 2.1) + (0.81 × 2.4) + (0.76 × 1.7) + (0.69 × 1.9) + ...
+  = 1.13 + 1.94 + 1.29 + 1.31 + ...
+  = 2.91  ✅ highest
+
+Score for "Software Engineering":
+  = 1.33
+
+Score for "Marketing":
+  = -0.85
+
+Score for "Machine Learning":
+  = 2.74
+```
+
+**Step 4** — Pick the highest score:
+```
+Winner → "Data Engineering"  (score: 2.91)
+```
+
+---
+
+## The Key Insight
+
+The model never actually "understands" what a Data Engineer is. It just learned that **certain words co-occur heavily with that label** in training data, and any new posting with similar words gets pulled toward that label.
+```
+Training taught it:
+  etl + pipeline + airflow + spark → Data Engineering
+  react + node + REST + frontend   → Software Engineering
+  ads + SEO + campaign + brand     → Marketing
+
 ## 👤 Author
 
 **[Your Name]**  
